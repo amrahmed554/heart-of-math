@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07030a">
+<title>Roses in Code</title>
+<style>
+  :root{
+    --ink:#f6e9ef;
+    --dim:rgba(246,233,239,.55);
+    --hot:#ff2d6b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{
+    margin:0;height:100%;overflow:hidden;background:#05030a;color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    overscroll-behavior:none;
+  }
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+  /* ---- tap to start ---- */
+  #overlay{
+    position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 45%,rgba(60,0,24,.55),rgba(5,3,10,.94) 70%);
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    z-index:20;transition:opacity .7s ease;padding:24px;text-align:center;
+  }
+  #overlay.hide{opacity:0;pointer-events:none}
+  #overlay .inner{max-width:420px}
+  #overlay h1{
+    font-size:clamp(22px,6vw,34px);margin:0 0 10px;font-weight:600;letter-spacing:.02em;
+    background:linear-gradient(100deg,#ffd9e4,#ff4f7e 45%,#ff2d6b);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  #overlay p{margin:0 0 22px;color:var(--dim);font-size:clamp(12px,3.4vw,15px);line-height:1.5}
+  #startBtn{
+    appearance:none;border:1px solid rgba(255,77,122,.5);border-radius:999px;
+    background:linear-gradient(180deg,rgba(255,45,107,.22),rgba(255,45,107,.08));
+    color:#fff;font:inherit;font-size:clamp(14px,4vw,17px);font-weight:600;
+    padding:14px 34px;cursor:pointer;letter-spacing:.03em;
+    animation:breathe 2.8s ease-in-out infinite;
+  }
+  @keyframes breathe{
+    0%,100%{box-shadow:0 0 0 0 rgba(255,45,107,.35),0 10px 40px -12px rgba(255,45,107,.7)}
+    50%{box-shadow:0 0 0 12px rgba(255,45,107,0),0 10px 50px -8px rgba(255,45,107,.95)}
+  }
+  #overlay .hint{margin:20px 0 0;font-size:clamp(10px,2.9vw,12px);color:rgba(246,233,239,.38)}
+
+  /* ---- hud ---- */
+  #hud{
+    position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);right:14px;
+    display:flex;gap:8px;z-index:10;opacity:0;transition:opacity .8s ease;
+    pointer-events:none;
+  }
+  #hud.on{opacity:1;pointer-events:auto}
+  #hud button{
+    appearance:none;font:inherit;font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:rgba(246,233,239,.62);background:rgba(255,255,255,.04);
+    border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:8px 12px;cursor:pointer;
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  }
+  #hud button:active{transform:scale(.96)}
+
+  /* ---- caption ---- */
+  #caption{
+    position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 28px);
+    text-align:center;padding:0 22px;z-index:10;pointer-events:none;
+    opacity:0;transition:opacity 1.5s ease;
+  }
+  #caption.on{opacity:1}
+  #caption .line{
+    display:inline-block;
+    font-family:Georgia,"Iowan Old Style","Palatino Linotype","Times New Roman",serif;
+    font-style:italic;font-weight:400;
+    font-size:clamp(20px,5.8vw,28px);line-height:1.4;letter-spacing:.015em;
+    color:rgba(255,236,243,.94);
+    text-shadow:0 0 28px rgba(255,45,107,.55),0 0 70px rgba(255,45,107,.26);
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <button id="replayBtn" type="button">replay</button>
+</div>
+
+<div id="caption"><span class="line">for lilian 💋</span></div>
+
+<div id="overlay">
+  <div class="inner">
+    <h1>Roses in Code</h1>
+    <p>No picture, no petals to download.<br>Every mark is a character, written one stroke at a time.</p>
+    <button id="startBtn" type="button">Tap to start</button>
+    <p class="hint">Nine seconds to bloom. Then it stays.</p>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* =====================================================================
+   Roses in Code: one file, no build step, no external assets.
+   The rose is geometry, not a picture: six rings of petal curves, a
+   centre spiral, a stem and two leaves. Every curve is sampled at an
+   even arc length and each sample is a character. Characters are
+   revealed in stroke order, so the flower is written into place
+   rather than faded in.
+   ===================================================================== */
+
+var cvs = document.getElementById('c');
+var ctx = cvs.getContext('2d');
+var captionEl = document.getElementById('caption');
+var overlay = document.getElementById('overlay');
+var hud = document.getElementById('hud');
+
+var SEED_END    = 900;   /* ms: the loose glyphs that open the piece */
+var WRITE_START = 620;   /* ms: first structural stroke */
+var WRITE_END   = 8500;  /* ms: last structural stroke */
+var SETTLE      = 460;   /* ms: a glyph takes this long to land */
+var CAPTION_AT  = 9150;  /* ms: caption starts fading in */
+
+/* pink ramp, then a muted green for stem and leaves */
+var PAL = [
+  '#33030d','#5a0619','#860c2a','#b3123c','#df1a4f','#ff3f74','#ff86a8','#ffc9da',
+  '#103528','#1a4a38','#26634c','#357f61','#4f9d7a'
+];
+var P = { DEEP:0, DARK:1, ROSE:2, MID:3, HOT:4, BRIGHT:5, LIGHT:6, PALE:7 };
+
+var RIM_CHARS  = ['*','*','+','+','\u00b7','\u00b7','x','o',':','%','#','&','@','0','1','{','}'];
+var IN_CHARS   = ['\u00b7','\u00b7','.','.',',','\'','`',':',';','~','\u00b7'];
+var STEM_CHARS = ['|','|','l','l','I','/','\\',':','\u00b7','.','!'];
+var LEAF_CHARS = ['*','*','+','+','\u00b7','x','o','<','>','/','\\','~',':'];
+
+function rnd(a, b){ return a + Math.random() * (b - a); }
+function pick(arr){ return arr[(Math.random() * arr.length) | 0]; }
+function easeOutCubic(t){ return 1 - Math.pow(1 - t, 3); }
+function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
+
+/* ---------- curve helpers ---------- */
+function cubic(p0, p1, p2, p3, t){
+  var u = 1 - t, a = u*u*u, b = 3*u*u*t, c = 3*u*t*t, d = t*t*t;
+  return [a*p0[0]+b*p1[0]+c*p2[0]+d*p3[0], a*p0[1]+b*p1[1]+c*p2[1]+d*p3[1]];
+}
+/* walk a polyline and drop a point every `step` units of arc length */
+function resample(poly, step, closed){
+  var out = [], carry = 0, i, a, b, seg, d, t;
+  for(i = 0; i < poly.length - 1; i++){
+    a = poly[i]; b = poly[i+1];
+    seg = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    if(seg < 1e-6) continue;
+    d = carry;
+    while(d < seg){
+      t = d / seg;
+      out.push([a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t]);
+      d += step;
+    }
+    carry = d - seg;
+  }
+  if(closed && out.length) out.push(out[0]);
+  return out;
+}
+function rot(p, a){
+  var c = Math.cos(a), s = Math.sin(a);
+  return [p[0]*c - p[1]*s, p[0]*s + p[1]*c];
+}
+
+/* ---------- geometry ---------- */
+var W = 1, H = 1, DPR = 1, mobile = true;
+var items = [], seeds = [];
+var bloom = { cx:0, cy:0, R:100 };
+
+var RIM_STEP  = 7.6;
+var FILL_STEP = 10.6;
+var STEM_STEP = 8.0;
+
+function addGlyph(x, y, kind, ci, scale){
+  var size, pool;
+  if(kind === 'rim'){ size = rnd(10.5, 14.5); pool = RIM_CHARS; }
+  else if(kind === 'fill'){ size = rnd(6, 8.5); pool = IN_CHARS; }
+  else if(kind === 'leaf'){ size = rnd(9, 12.5); pool = LEAF_CHARS; }
+  else { size = rnd(11, 14); pool = STEM_CHARS; }
+  items.push({
+    x:x, y:y,
+    ch: pick(pool),
+    ci: ci,
+    kind: kind,
+    grp: (kind === 'stem' || kind === 'leaf') ? 1 : 0,
+    size: size * (scale || 1) * (mobile ? 0.96 : 1),
+    rot: rnd(-0.45, 0.45),
+    sx: 0, sy: 0, at: 0, order: 0, drawn: false
+  });
+}
+
+/* one petal in polar form: an arch that leaves a dark wedge to its neighbours */
+function petalPoints(phi, hw, Ri, Ro, bands, rimStep, fillStep){
+  var out = { rim: [], bands: [] }, i, t, f;
+  var N = 26;
+  for(i = 0; i <= N; i++){
+    t = -1 + 2*i/N;
+    var r = Ri + (Ro - Ri) * Math.pow(Math.cos(t * Math.PI/2), 0.55);
+    var th = phi + t*hw;
+    out.rim.push([Math.cos(th)*r, Math.sin(th)*r]);
+  }
+  for(var b = 0; b < bands.length; b++){
+    f = bands[b];
+    var band = [];
+    for(i = 0; i <= N; i++){
+      t = -1 + 2*i/N;
+      var r2 = Ri + (Ro - Ri) * Math.pow(Math.cos(t * Math.PI/2), 0.55);
+      var rr = Ri*0.92 + (r2 - Ri*0.92) * f;
+      var th2 = phi + t*hw*0.96;
+      band.push([Math.cos(th2)*rr, Math.sin(th2)*rr]);
+    }
+    out.bands.push(band);
+  }
+  return out;
+}
+
+function leafPoly(L, Wd){
+  var base = [0, 0], tip = [0, L];
+  var c1 = [ Wd, L*0.22], c2 = [ Wd*0.72, L*0.74];
+  var c3 = [-Wd*0.72, L*0.74], c4 = [-Wd, L*0.22];
+  var poly = [], N = 20, i;
+  for(i = 0; i <= N; i++) poly.push(cubic(base, c1, c2, tip, i/N));
+  for(i = 1; i < N; i++)  poly.push(cubic(tip, c3, c4, base, i/N));
+  return poly;
+}
+
+function build(){
+  items = []; seeds = [];
+
+  var cx = W * 0.5;
+  var cy = H * 0.345;
+  var R  = Math.min(W * 0.335, H * 0.225);
+  bloom.cx = cx; bloom.cy = cy; bloom.R = R;
+
+  var tilt = 0.93, baseRot = -0.22;
+
+  function put(p, scale){
+    var q = rot([p[0]*(scale||1), p[1]*(scale||1)*tilt], baseRot);
+    return [cx + q[0], cy + q[1]];
+  }
+
+  /* ---- 1. petals: the outermost ring is written first, the heart closes last,
+          which is also the painting order, so the inner petals sit on top ---- */
+  var rings = [
+    {n:6, Ro:1.00, span:1.38, rot:0.10},
+    {n:6, Ro:0.85, span:1.32, rot:0.56},
+    {n:5, Ro:0.69, span:1.28, rot:0.20},
+    {n:5, Ro:0.54, span:1.24, rot:0.63},
+    {n:4, Ro:0.40, span:1.20, rot:0.26},
+    {n:3, Ro:0.27, span:1.16, rot:0.71},
+    {n:2, Ro:0.16, span:1.12, rot:0.34}
+  ];
+  var bandFs = [0.72, 0.42];
+  var i;
+
+  for(var L = 0; L < rings.length; L++){
+    var ring = rings[L];
+    var Ro = R * ring.Ro;
+    var Ri = Ro * (0.20 + 0.26 * (1 - ring.Ro));
+    var hw = (Math.PI / ring.n) * ring.span;
+    var deep = L > 5 ? 2 : (L > 1 ? 1 : 0);          /* inner rings sit in shade */
+    var lift = R * 0.030 * (L / (rings.length - 1)); /* the bloom domes upward */
+
+    for(var j = 0; j < ring.n; j++){
+      var phi = ring.rot + (j / ring.n) * Math.PI * 2 + rnd(-0.02, 0.02);
+      var pet = petalPoints(phi, hw * rnd(0.96, 1.04), Ri, Ro * rnd(0.96, 1.05), bandFs, RIM_STEP, FILL_STEP);
+
+      /* the rim: legible characters, and the light the petal catches */
+      var rim = resample(pet.rim, RIM_STEP, false);
+      var rimTone = (L < 2 ? P.LIGHT : P.BRIGHT) - deep;
+      for(var k = 0; k < rim.length; k++){
+        var a = put([rim[k][0], rim[k][1] - lift]);
+        addGlyph(a[0], a[1], 'rim', clamp(rimTone + ((Math.random()*2)|0) - 1, 0, P.PALE));
+        /* the shadow that sits under a petal edge */
+        var rr0 = Math.hypot(rim[k][0], rim[k][1]);
+        if(rr0 > 1 && (k % 2 === 0)){
+          var th0 = Math.atan2(rim[k][1], rim[k][0]);
+          var rs = Math.max(Ri * 0.6, rr0 - R * 0.030);
+          var as = put([Math.cos(th0)*rs, Math.sin(th0)*rs - lift]);
+          addGlyph(as[0], as[1], 'fill', P.DEEP + ((Math.random()*2)|0));
+        }
+      }
+
+      /* the body of the petal: bands of stipple that darken toward its base */
+      for(var b = 0; b < pet.bands.length; b++){
+        var band = resample(pet.bands[b], FILL_STEP, false);
+        var tone = (b === 0 ? P.DARK + 1 : P.DARK) - deep;
+        for(var k2 = 0; k2 < band.length; k2++){
+          var a2 = put([band[k2][0], band[k2][1] - lift]);
+          addGlyph(a2[0], a2[1], 'fill', clamp(tone + ((Math.random()*3)|0) - 1, 0, P.BRIGHT));
+        }
+      }
+
+      /* a little dust in the deepest part of the petal */
+      var dust = 1 + ((Math.random()*2)|0);
+      for(var d = 0; d < dust; d++){
+        var tt = rnd(-0.85, 0.85);
+        var rr2 = Ri + (Ro - Ri) * Math.pow(Math.cos(tt*Math.PI/2), 0.6) * rnd(0.30, 0.88);
+        var thh = phi + tt*hw*0.88;
+        var a3 = put([Math.cos(thh)*rr2, Math.sin(thh)*rr2 - lift]);
+        addGlyph(a3[0], a3[1], 'fill', P.DEEP + ((Math.random()*2)|0));
+      }
+    }
+  }
+
+  /* ---- 2. centre spiral: the rose heart, written last so it sits on top ---- */
+  var spiral = [], turns = 2.3, N = 150;
+  for(i = 0; i <= N; i++){
+    var th = (i/N) * Math.PI * 2 * turns;
+    var r = R * (0.012 + 0.115 * Math.pow(i/N, 0.9));
+    spiral.push([Math.cos(th)*r, Math.sin(th)*r]);
+  }
+  spiral = resample(spiral, RIM_STEP * 0.52);
+  for(i = 0; i < spiral.length; i++){
+    var sp = put([spiral[i][0], spiral[i][1] - R * 0.030]);
+    addGlyph(sp[0], sp[1], 'rim', P.LIGHT + ((Math.random()*2)|0) - 1);
+  }
+
+  /* ---- 3. stem: one stroke of characters, thickening toward the bloom ---- */
+  var s0 = [cx, cy + R * 0.64 * tilt];
+  var s1 = [cx - R * 0.18, cy + R * 1.12];
+  var s2 = [cx + R * 0.20, cy + R * 1.72];
+  var s3 = [cx + R * 0.04, H * 0.845];
+  var stemPoly = [];
+  for(i = 0; i <= 60; i++) stemPoly.push(cubic(s0, s1, s2, s3, i/60));
+  var stem = resample(stemPoly, 7.4, false);
+  for(i = 0; i < stem.length; i++){
+    var t2 = i / stem.length;
+    var tone = t2 < 0.30 ? 12 : (t2 < 0.65 ? 11 : 10);
+    addGlyph(stem[i][0], stem[i][1], 'stem', tone - ((Math.random()*2)|0), 1.10 - 0.22 * t2);
+  }
+
+  /* ---- 4. two leaves: drawn as an outline and a rib, nothing filled in ---- */
+  var leaves = [
+    {t:0.40, L:0.66, Wd:0.215, ang: 2.10, side:-1},
+    {t:0.66, L:0.56, Wd:0.185, ang:-2.02, side: 1}
+  ];
+  for(var li = 0; li < leaves.length; li++){
+    var lf = leaves[li];
+    var anchor = stemPoly[Math.floor(lf.t * (stemPoly.length - 1))];
+
+    /* a short petiole off the stem */
+    var pet = [];
+    for(i = 0; i <= 6; i++){
+      pet.push([anchor[0] + lf.side * (R * 0.065) * (i/6),
+                anchor[1] - (R * 0.018) * (i/6)]);
+    }
+    for(i = 0; i < pet.length; i++) addGlyph(pet[i][0], pet[i][1], 'stem', 11, 0.85);
+
+    var root = pet[pet.length - 1];
+    var Lp = leafPoly(R * lf.L, R * lf.Wd);
+    var placed = [];
+    for(i = 0; i < Lp.length; i++){
+      var rp = rot(Lp[i], lf.ang);
+      placed.push([root[0] + rp[0], root[1] + rp[1]]);
+    }
+
+    /* outline */
+    var edge = resample(placed, 7.4, true);
+    for(i = 0; i < edge.length; i++){
+      addGlyph(edge[i][0], edge[i][1], 'leaf', 12 - ((Math.random()*3)|0) + 1);
+    }
+
+    /* midrib */
+    var rib = [];
+    for(i = 0; i <= 14; i++){
+      var rp2 = rot([0, (R * lf.L) * (i/14)], lf.ang);
+      rib.push([root[0] + rp2[0], root[1] + rp2[1]]);
+    }
+    rib = resample(rib, 9.5);
+    for(i = 0; i < rib.length; i++) addGlyph(rib[i][0], rib[i][1], 'fill', 9 + ((Math.random()*2)|0));
+
+    /* two veins */
+    for(var vv = 1; vv <= 2; vv++){
+      var vt = 0.28 + vv * 0.22;
+      var vEnd = rot([(R * lf.Wd) * 0.66 * lf.side, (R * lf.L) * vt], lf.ang);
+      var vStart = rot([0, (R * lf.L) * (vt - 0.14)], lf.ang);
+      var vein = resample([[root[0]+vStart[0], root[1]+vStart[1]], [root[0]+vEnd[0], root[1]+vEnd[1]]], 10);
+      for(i = 0; i < vein.length; i++) addGlyph(vein[i][0], vein[i][1], 'fill', 8 + ((Math.random()*2)|0));
+    }
+  }
+
+  /* ---- order: the stroke sequence decides when each glyph is written ---- */
+  var n = items.length;
+  for(i = 0; i < n; i++){
+    var o = i / Math.max(1, n - 1);
+    items[i].order = o;
+    items[i].at = WRITE_START + Math.pow(o, 0.94) * (WRITE_END - WRITE_START);
+    /* the earliest glyphs arrive from further out: the piece starts scattered */
+    var spread = 24 + 66 * Math.pow(1 - o, 2.4);
+    items[i].sx = items[i].x + rnd(-spread, spread);
+    items[i].sy = items[i].y + rnd(-spread, spread);
+  }
+
+  /* ---- one light, from the upper left: shift each bloom tone by where it sits ---- */
+  for(i = 0; i < items.length; i++){
+    var it0 = items[i];
+    if(it0.grp !== 0) continue;
+    var nx = (it0.x - cx) / R, ny = (it0.y - cy) / R;
+    var lit = (-nx * 0.52 - ny * 0.78) * 1.15;
+    if(it0.kind !== 'rim') lit *= 0.35;
+    it0.ci = clamp(Math.round(it0.ci + lit), 0, P.PALE);
+  }
+
+  /* ---- the loose opening glyphs ---- */
+  var seedCount = mobile ? 32 : 46;
+  for(i = 0; i < seedCount; i++){
+    var ang = Math.random() * Math.PI * 2;
+    var rad = Math.pow(Math.random(), 0.6);
+    seeds.push({
+      x: cx + Math.cos(ang) * rad * W * 0.40,
+      y: cy + Math.sin(ang) * rad * H * 0.28,
+      ch: pick(IN_CHARS.concat(RIM_CHARS)),
+      ci: P.HOT + ((Math.random()*3)|0) - 1,
+      size: rnd(8, 14),
+      rot: rnd(-0.8, 0.8),
+      at: rnd(0, SEED_END),
+      vx: rnd(-7, 7), vy: rnd(-10, -2)
+    });
+  }
+
+  initLayers();
+  buildBg();
+}
+
+function buildBg(){
+  bg = document.createElement('canvas');
+  bg.width = Math.max(1, Math.round(W * DPR));
+  bg.height = Math.max(1, Math.round(H * DPR));
+  var g = bg.getContext('2d');
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  var rg = g.createRadialGradient(bloom.cx, bloom.cy * 0.94, 0, bloom.cx, bloom.cy, Math.max(W, H) * 0.80);
+  rg.addColorStop(0, '#1a0712');
+  rg.addColorStop(0.40, '#0d0410');
+  rg.addColorStop(1, '#04030a');
+  g.fillStyle = rg;
+  g.fillRect(0, 0, W, H);
+  var vg = g.createRadialGradient(W/2, H/2, Math.min(W, H) * 0.24, W/2, H/2, Math.max(W, H) * 0.80);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,.60)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, W, H);
+}
+
+/* ---------- glyph sprites: each character is rasterised once ---------- */
+var spriteCache = {};
+function sprite(ch, ci, px){
+  px = Math.round(px * 2) / 2;
+  var key = ch + '|' + ci + '|' + px;
+  var s = spriteCache[key];
+  if(s) return s;
+  var size = Math.ceil(px * 2.6) + 6;
+  var cv = document.createElement('canvas');
+  cv.width = size; cv.height = size;
+  var g = cv.getContext('2d');
+  g.font = px + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = PAL[ci];
+  g.fillText(ch, size/2, size/2);
+  s = { cv: cv, size: size, px: px };
+  spriteCache[key] = s;
+  return s;
+}
+function stamp(g, it, x, y, scale, alpha){
+  var spr = sprite(it.ch, it.ci, it.size);
+  var px = it.size * (scale || 1);
+  var half = spr.size * (px / spr.px) / 2;
+  g.globalAlpha = alpha === undefined ? 1 : alpha;
+  if(Math.abs(it.rot) < 0.02){
+    g.drawImage(spr.cv, x - half, y - half, half*2, half*2);
+  } else {
+    g.save();
+    g.translate(x, y);
+    g.rotate(it.rot);
+    g.drawImage(spr.cv, -half, -half, half*2, half*2);
+    g.restore();
+  }
+  g.globalAlpha = 1;
+}
+
+/* settled glyphs are painted once into two static layers, so a frame
+   costs a handful of blits instead of thousands of character draws */
+var bg = null, layerBloom = null, layerStill = null, lcB = null, lcS = null;
+
+function initLayers(){
+  var w = Math.max(1, Math.round(W * DPR)), h = Math.max(1, Math.round(H * DPR));
+  layerBloom = document.createElement('canvas');
+  layerStill = document.createElement('canvas');
+  layerBloom.width = w; layerBloom.height = h;
+  layerStill.width = w; layerStill.height = h;
+  lcB = layerBloom.getContext('2d');
+  lcS = layerStill.getContext('2d');
+  lcB.setTransform(DPR, 0, 0, DPR, 0, 0);
+  lcS.setTransform(DPR, 0, 0, DPR, 0, 0);
+  for(var i = 0; i < items.length; i++) items[i].drawn = false;
+}
+
+function resize(){
+  var vw = window.innerWidth, vh = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = vw; H = vh;
+  cvs.width = Math.round(vw * DPR);
+  cvs.height = Math.round(vh * DPR);
+  cvs.style.width = vw + 'px';
+  cvs.style.height = vh + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  mobile = Math.min(vw, vh) < 620;
+  build();
+}
+
+/* ---------- draw ---------- */
+function draw(el){
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+  if(bg) ctx.drawImage(bg, 0, 0);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  var p = clamp(el / WRITE_END, 0, 1);
+
+  /* the glow behind the bloom, warming as it fills in */
+  var gk = clamp((p - 0.40) / 0.60, 0, 1);
+  var breathe = state.done ? (0.78 + 0.22 * Math.sin(el / 2700)) : 1;
+  var glowA = (0.10 + 0.30 * gk) * breathe;
+  if(glowA > 0.004){
+    var gr = ctx.createRadialGradient(bloom.cx, bloom.cy, 0, bloom.cx, bloom.cy, bloom.R * 2.0);
+    gr.addColorStop(0, 'rgba(255,45,107,' + (glowA * 0.50).toFixed(3) + ')');
+    gr.addColorStop(0.42, 'rgba(255,30,90,' + (glowA * 0.15).toFixed(3) + ')');
+    gr.addColorStop(1, 'rgba(255,30,90,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(bloom.cx - bloom.R*2, bloom.cy - bloom.R*2, bloom.R*4, bloom.R*4);
+  }
+
+  /* the loose opening glyphs, drifting, then absorbed */
+  if(el < 3700 && seeds.length){
+    var seedA = el > 1900 ? clamp(1 - (el - 1900) / 1600, 0, 1) : 1;
+    for(var s = 0; s < seeds.length; s++){
+      var sd = seeds[s];
+      var sa = el - sd.at;
+      if(sa < 0) continue;
+      var a0 = Math.min(1, sa / 420) * seedA * 0.60;
+      if(a0 <= 0.01) continue;
+      var dx = sd.vx * (sa/1000), dy = sd.vy * (sa/1000);
+      stamp(ctx, sd, sd.x + dx, sd.y + dy, 1, a0);
+    }
+  }
+
+  /* paint every glyph that has finished landing into its static layer */
+  var moving = [];
+  for(var i = 0; i < items.length; i++){
+    var it = items[i];
+    var age = el - it.at;
+    if(age < 0) continue;
+    if(age >= SETTLE){
+      if(!it.drawn){
+        stamp(it.grp ? lcS : lcB, it, it.x, it.y, 1, 1);
+        it.drawn = true;
+      }
+    } else {
+      moving.push(it);
+    }
+  }
+
+  if(layerStill) ctx.drawImage(layerStill, 0, 0, W, H);
+  if(layerBloom) ctx.drawImage(layerBloom, 0, 0, W, H);
+
+  /* the glyphs still in flight: they fly in from their scatter point */
+  for(var m = 0; m < moving.length; m++){
+    var g2 = moving[m];
+    var k = clamp((el - g2.at) / SETTLE, 0, 1);
+    var e = easeOutCubic(k);
+    stamp(ctx, g2,
+          g2.sx + (g2.x - g2.sx) * e,
+          g2.sy + (g2.y - g2.sy) * e,
+          1.5 - 0.5 * e,
+          Math.min(1, (el - g2.at) / 170));
+  }
+}
+
+/* ---------- state ---------- */
+var state = { started:false, t0:0, done:false, captionShown:false };
+var lastT = 0;
+
+function reset(){
+  for(var i = 0; i < items.length; i++) items[i].drawn = false;
+  if(lcB) lcB.clearRect(0, 0, W, H);
+  if(lcS) lcS.clearRect(0, 0, W, H);
+}
+
+/* ---------- loop ---------- */
+function frame(){
+  var now = performance.now();
+  var el = now - state.t0;
+  lastT = now;
+
+  if(state.started && !state.done && el > WRITE_END + SETTLE + 300) state.done = true;
+
+  draw(state.started ? el : 0);
+
+  if(state.started && !state.captionShown && el >= CAPTION_AT){
+    state.captionShown = true;
+    captionEl.classList.add('on');
+    hud.classList.add('on');
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- controls ---------- */
+function begin(){
+  state.started = true;
+  state.done = false;
+  state.captionShown = false;
+  state.t0 = performance.now();
+  lastT = 0;
+  overlay.classList.add('hide');
+  captionEl.classList.remove('on');
+  captionEl.style.transition = '';
+  captionEl.style.opacity = '';
+  hud.classList.remove('on');
+  reset();
+}
+
+overlay.addEventListener('click', function(e){ e.preventDefault(); begin(); });
+document.getElementById('startBtn').addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); begin(); });
+document.getElementById('replayBtn').addEventListener('click', function(e){ e.preventDefault(); begin(); });
+
+var rt = 0;
+window.addEventListener('resize', function(){
+  clearTimeout(rt);
+  rt = setTimeout(function(){
+    var wasDone = state.done, wasStarted = state.started;
+    resize();
+    if(wasStarted){
+      state.t0 = performance.now() - (wasDone ? WRITE_END + SETTLE + 400 : 0);
+      if(wasDone){
+        state.done = true; state.captionShown = true;
+        captionEl.classList.add('on'); hud.classList.add('on');
+      }
+    }
+  }, 200);
+}, {passive:true});
+
+/* ---------- test hooks ---------- */
+window.__lilian = {
+  seek: function(ms){
+    state.started = true;
+    state.done = ms >= WRITE_END + SETTLE + 300;
+    state.t0 = performance.now() - ms;
+    overlay.classList.add('hide');
+    lastT = 0;
+    reset();
+    if(ms >= CAPTION_AT){
+      state.captionShown = true;
+      captionEl.style.transition = 'none';
+      captionEl.classList.add('on');
+      captionEl.style.opacity = '1';
+      hud.classList.add('on');
+    } else {
+      state.captionShown = false;
+      captionEl.classList.remove('on');
+      captionEl.style.opacity = '0';
+      hud.classList.remove('on');
+    }
+    draw(ms);
+    return ms;
+  },
+  info: function(){
+    var el = state.started ? performance.now() - state.t0 : 0;
+    var n = 0;
+    for(var i = 0; i < items.length; i++) if(items[i].at <= el) n++;
+    return {
+      items: items.length, revealed: n, seeds: seeds.length,
+      done: state.done, captionShown: state.captionShown,
+      caption: captionEl.textContent.replace(/\s+/g, ' ').trim(),
+      elapsed: Math.round(el)
+    };
+  },
+  begin: begin
+};
+
+resize();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
