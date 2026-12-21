@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07030a">
+<title>Heart of Mathematics</title>
+<style>
+  :root{
+    --ink:#f6e9ef;
+    --dim:rgba(246,233,239,.55);
+    --hot:#ff2d6b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{
+    margin:0;height:100%;overflow:hidden;background:#05030a;color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    overscroll-behavior:none;
+  }
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+  /* ---- tap to start ---- */
+  #overlay{
+    position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 45%,rgba(60,0,24,.55),rgba(5,3,10,.94) 70%);
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    z-index:20;transition:opacity .6s ease;padding:24px;text-align:center;
+  }
+  #overlay.hide{opacity:0;pointer-events:none}
+  #overlay .inner{max-width:420px}
+  #overlay h1{
+    font-size:clamp(22px,6vw,34px);margin:0 0 10px;font-weight:600;letter-spacing:.02em;
+    background:linear-gradient(100deg,#ffd9e4,#ff4f7e 45%,#ff2d6b);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  #overlay p{margin:0 0 22px;color:var(--dim);font-size:clamp(12px,3.4vw,15px);line-height:1.5}
+  #startBtn{
+    appearance:none;border:1px solid rgba(255,77,122,.5);border-radius:999px;
+    background:linear-gradient(180deg,rgba(255,45,107,.22),rgba(255,45,107,.08));
+    color:#fff;font:inherit;font-size:clamp(14px,4vw,17px);font-weight:600;
+    padding:14px 34px;cursor:pointer;letter-spacing:.03em;
+    box-shadow:0 0 0 0 rgba(255,45,107,.4),0 10px 40px -12px rgba(255,45,107,.8);
+    animation:breathe 2.8s ease-in-out infinite;
+  }
+  @keyframes breathe{
+    0%,100%{box-shadow:0 0 0 0 rgba(255,45,107,.35),0 10px 40px -12px rgba(255,45,107,.7)}
+    50%{box-shadow:0 0 0 12px rgba(255,45,107,0),0 10px 50px -8px rgba(255,45,107,.95)}
+  }
+  #overlay .hint{margin:20px 0 0;font-size:clamp(10px,2.9vw,12px);color:rgba(246,233,239,.38)}
+
+  /* ---- hud ---- */
+  #hud{
+    position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);right:14px;
+    display:flex;gap:8px;z-index:10;opacity:0;transition:opacity .8s ease .4s;
+  }
+  #hud.on{opacity:1}
+  #hud button{
+    appearance:none;font:inherit;font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:rgba(246,233,239,.72);background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:8px 12px;cursor:pointer;
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  }
+  #hud button:active{transform:scale(.96)}
+
+  /* ---- caption ---- */
+  #caption{
+    position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);
+    text-align:center;padding:0 22px;z-index:10;pointer-events:none;
+    opacity:0;transition:opacity 1s ease .8s;
+  }
+  #caption.on{opacity:1}
+  #caption .line{
+    display:inline-block;font-size:clamp(12px,3.5vw,15px);line-height:1.5;letter-spacing:.01em;
+    color:rgba(255,232,240,.82);text-shadow:0 0 24px rgba(255,45,107,.45);
+  }
+  #caption .sub{
+    display:block;margin-top:6px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+    color:rgba(246,233,239,.3);
+  }
+  #toast{
+    position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 78px);
+    transform:translate(-50%,10px);z-index:11;padding:8px 14px;border-radius:999px;
+    background:rgba(255,45,107,.14);border:1px solid rgba(255,45,107,.35);
+    color:#ffd7e2;font-size:11px;letter-spacing:.04em;opacity:0;pointer-events:none;
+    transition:opacity .4s ease,transform .4s ease;white-space:nowrap;
+  }
+  #toast.on{opacity:1;transform:translate(-50%,0)}
+  #nogl{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:30px;text-align:center;color:var(--dim);font-size:14px;line-height:1.6}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud">
+  <button id="modeBtn" type="button">mode: solid</button>
+  <button id="audioBtn" type="button">audio: off</button>
+</div>
+
+<!-- EDIT THIS LINE: the caption is yours. Replace the text inside .line. -->
+<div id="caption">
+  <span class="line">Every shape here is an equation. Tap the buttons, then make some noise.</span>
+  <span class="sub">three.js-free · pure WebGL · fft</span>
+</div>
+
+<div id="toast"></div>
+
+<div id="overlay">
+  <div class="inner">
+    <h1>Heart of Mathematics</h1>
+    <p>A parametric heart surface, solved per-pixel-ray on the GPU.<br>It rotates, it glows, it listens.</p>
+    <button id="startBtn" type="button">Tap to start</button>
+    <p class="hint">Microphone is optional. If you block it, a demo beat drives the pulse instead.</p>
+  </div>
+</div>
+
+<div id="nogl">Your browser can't run WebGL, so this piece needs a different device.</div>
+
+<script>
+(function(){
+"use strict";
+
+/* =====================================================================
+   Heart of Mathematics: one file, no build step, no external assets.
+   The shape is the Taubin heart surface:
+       (x^2 + 9/4 y^2 + z^2 - 1)^3 - x^2 z^3 - 9/80 y^2 z^3 = 0
+   For every direction (theta, phi) the vertex shader bisects that
+   polynomial for the radius R, so the surface is generated from the
+   equation itself, not from any mesh or image.
+   ===================================================================== */
+
+var canvas = document.getElementById('gl');
+var gl = canvas.getContext('webgl', {antialias:true, alpha:false, depth:true, powerPreference:'high-performance'})
+      || canvas.getContext('experimental-webgl', {antialias:true, alpha:false});
+if(!gl){ document.getElementById('nogl').style.display='flex'; return; }
+
+var VS_HEART = [
+'precision highp float;',
+'attribute vec2 aGrid;',
+'uniform mat4 uProj, uView, uModel;',
+'uniform float uTime, uPulse, uPointSize, uCamDist, uPxScale;',
+'varying vec3 vNormal, vWorld;',
+'varying float vDepth;',
+'const float TAU = 6.28318530718;',
+'const float PI  = 3.14159265359;',
+'vec3 dirOf(vec2 g){',
+'  float th = g.x*TAU;',
+'  float ph = g.y*PI;',
+'  float sp = sin(ph);',
+'  return vec3(sp*cos(th), sp*sin(th), cos(ph));',
+'}',
+'float radiusOf(vec3 d){',
+'  float A = d.x*d.x + 2.25*d.y*d.y + d.z*d.z;',
+'  float dz3 = d.z*d.z*d.z;',
+'  float B = d.x*d.x*dz3 + 0.1125*d.y*d.y*dz3;',
+'  float lo = 0.0, hi = 3.0;',
+'  for(int i=0;i<22;i++){',
+'    float mid = 0.5*(lo+hi);',
+'    float s = mid*mid*A - 1.0;',
+'    float f = s*s*s - mid*mid*mid*mid*mid*B;',
+'    if(f > 0.0){ hi = mid; } else { lo = mid; }',
+'  }',
+'  return 0.5*(lo+hi);',
+'}',
+'vec3 pointAt(vec2 g){',
+'  vec3 d = dirOf(g);',
+'  vec3 h = radiusOf(d)*d;',
+'  return vec3(h.x, h.z, -h.y);',
+'}',
+'void main(){',
+'  vec2 g = aGrid;',
+'  float e = 0.004;',
+'  vec3 p0 = pointAt(g);',
+'  vec3 pu = pointAt(vec2(g.x + e, clamp(g.y, e, 1.0-e)));',
+'  vec3 pv = pointAt(vec2(g.x, clamp(g.y + e, e, 1.0-e)));',
+'  vec3 nw = normalize(cross(pu - p0, pv - p0));',
+'  if(dot(nw, p0) < 0.0){ nw = -nw; }',
+'  vec3 pw = p0 * (1.0 + uPulse*0.105);',
+'  pw += nw * uPulse * 0.030 * sin(6.0*g.y - uTime*2.6);',
+'  vec4 mv = uView * uModel * vec4(pw, 1.0);',
+'  gl_Position = uProj * mv;',
+'  vNormal = mat3(uModel) * nw;',
+'  vWorld = (uModel * vec4(pw,1.0)).xyz;',
+'  vDepth = clamp((uCamDist + 1.5 + mv.z)/3.0, 0.0, 1.0);',
+'  float rnd = fract(sin(dot(g, vec2(91.73, 33.31)))*43758.5453);',
+'  gl_PointSize = clamp(uPointSize * uPxScale * (uCamDist / max(0.6, -mv.z)) * (0.55 + 1.1*rnd), 1.0, 26.0);',
+'}'
+].join('\n');
+
+var FS_HEART = [
+'precision highp float;',
+'varying vec3 vNormal, vWorld;',
+'varying float vDepth;',
+'uniform vec3 uCam;',
+'uniform float uPulse, uGlow, uWire, uTime;',
+'void main(){',
+'  vec3 N = normalize(vNormal);',
+'  vec3 V = normalize(uCam - vWorld);',
+'  vec3 L1 = normalize(vec3(-0.45, 0.85, 0.72));',
+'  vec3 L2 = normalize(vec3(0.75, -0.30, -0.60));',
+'  float d1 = max(dot(N, L1), 0.0);',
+'  float d2 = max(dot(N, L2), 0.0);',
+'  float spec = pow(max(dot(reflect(-L1, N), V), 0.0), 48.0);',
+'  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.3);',
+'  vec3 deep = vec3(0.20, 0.010, 0.065);',
+'  vec3 mid  = vec3(0.86, 0.050, 0.230);',
+'  vec3 hot  = vec3(1.00, 0.440, 0.560);',
+'  float diff = d1*0.92 + d2*0.30;',
+'  vec3 col = mix(deep, mid, smoothstep(0.02, 0.80, diff));',
+'  col = mix(col, hot, pow(smoothstep(0.62, 1.0, d1), 1.9)*0.80);',
+'  col *= (0.26 + 0.90*diff);',
+'  col *= mix(0.42, 1.05, vDepth);',
+'  col += vec3(1.0,0.18,0.40) * fres * (0.42 + uGlow*1.30);',
+'  col += vec3(0.85,0.05,0.22) * pow(1.0 - abs(dot(N,V)), 4.0) * uPulse * 0.55;',
+'  col += vec3(1.0,0.66,0.76) * spec * 0.35;',
+'  col += mid * uPulse * 0.22;',
+'  if(uWire > 1.5){',
+'    col = vec3(1.0,0.40,0.60) * (0.62 + uPulse*0.85);',
+'  } else if(uWire > 0.5){',
+'    col *= 0.30;',
+'  }',
+'  float a = 1.0;',
+'  if(uWire > 1.5){',
+'    vec2 c = gl_PointCoord - 0.5;',
+'    float r = dot(c,c);',
+'    if(r > 0.25) discard;',
+'    a = smoothstep(0.25, 0.01, r);',
+'    col *= 1.0;',
+'    gl_FragColor = vec4(col, a);',
+'    return;',
+'  }',
+'  gl_FragColor = vec4(col, a);',
+'}'
+].join('\n');
+
+var VS_QUAD = [
+'attribute vec2 aPos;',
+'varying vec2 vUv;',
+'void main(){ vUv = aPos*0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }'
+].join('\n');
+
+var FS_BG = [
+'precision mediump float;',
+'varying vec2 vUv;',
+'uniform float uAspect, uPulse;',
+'void main(){',
+'  vec2 p = (vUv - vec2(0.5, 0.52)) * vec2(uAspect, 1.0);',
+'  float d = length(p);',
+'  vec3 c = mix(vec3(0.052,0.006,0.026), vec3(0.004,0.003,0.010), smoothstep(0.0,0.80,d));',
+'  c += vec3(0.045,0.0,0.018) * (1.0 - smoothstep(0.0,0.42,d)) * (0.20 + uPulse*0.50);',
+'  float vig = smoothstep(1.05, 0.25, d);',
+'  c *= (0.75 + 0.45*vig);',
+'  gl_FragColor = vec4(c, 1.0);',
+'}'
+].join('\n');
+
+var FS_GLOW = [
+'precision mediump float;',
+'varying vec2 vUv;',
+'uniform float uAspect, uPulse, uGlow;',
+'void main(){',
+'  vec2 p = (vUv - vec2(0.5, 0.50)) * vec2(uAspect, 1.0);',
+'  float d = length(p);',
+'  float g = exp(-d*d*11.0) * 0.75 + exp(-d*d*3.0)*0.25;',
+'  vec3 col = vec3(1.0,0.10,0.34) * g * (0.085 + uPulse*0.45 + uGlow*0.20);',
+'  gl_FragColor = vec4(col, 1.0);',
+'}'
+].join('\n');
+
+function compile(type, src){
+  var s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    throw new Error('shader: ' + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+function program(vs, fs){
+  var p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+  return p;
+}
+function uniforms(p, names){
+  var o = {};
+  for(var i=0;i<names.length;i++) o[names[i]] = gl.getUniformLocation(p, names[i]);
+  return o;
+}
+
+var progHeart = program(VS_HEART, FS_HEART);
+var progBg    = program(VS_QUAD, FS_BG);
+var progGlow  = program(VS_QUAD, FS_GLOW);
+
+var uH = uniforms(progHeart, ['uProj','uView','uModel','uTime','uPulse','uPointSize','uCam','uGlow','uWire','uCamDist','uPxScale']);
+var uB = uniforms(progBg, ['uAspect','uPulse']);
+var uG = uniforms(progGlow, ['uAspect','uPulse','uGlow']);
+
+/* ---------- matrices (column major) ---------- */
+function perspective(fovy, aspect, near, far){
+  var f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+}
+function lookAt(eye, center, up){
+  var zx=eye[0]-center[0], zy=eye[1]-center[1], zz=eye[2]-center[2];
+  var zl=Math.hypot(zx,zy,zz); zx/=zl; zy/=zl; zz/=zl;
+  var xx=up[1]*zz-up[2]*zy, xy=up[2]*zx-up[0]*zz, xz=up[0]*zy-up[1]*zx;
+  var xl=Math.hypot(xx,xy,xz)||1; xx/=xl; xy/=xl; xz/=xl;
+  var yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  return new Float32Array([
+    xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0,
+    -(xx*eye[0]+xy*eye[1]+xz*eye[2]), -(yx*eye[0]+yy*eye[1]+yz*eye[2]), -(zx*eye[0]+zy*eye[1]+zz*eye[2]), 1
+  ]);
+}
+function mul(a,b){
+  var o = new Float32Array(16);
+  for(var c=0;c<4;c++) for(var r=0;r<4;r++){
+    o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+  }
+  return o;
+}
+function rotY(a){ var c=Math.cos(a), s=Math.sin(a); return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); }
+function rotX(a){ var c=Math.cos(a), s=Math.sin(a); return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); }
+
+/* ---------- geometry: just a (u,v) grid, the shader does the rest ---------- */
+var mobile = Math.min(window.innerWidth, window.innerHeight) < 620 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+var SEG_U = mobile ? 128 : 176;   // around the axis
+var SEG_V = mobile ? 64  : 88;    // pole to pole
+var NV = (SEG_U+1)*(SEG_V+1);
+
+var grid = new Float32Array(NV*2);
+var k = 0;
+for(var j=0;j<=SEG_V;j++){
+  for(var i=0;i<=SEG_U;i++){
+    grid[k++] = i/SEG_U;
+    grid[k++] = j/SEG_V;
+  }
+}
+var tris = new Uint16Array(SEG_U*SEG_V*6);
+k = 0;
+for(var j2=0;j2<SEG_V;j2++){
+  for(var i2=0;i2<SEG_U;i2++){
+    var a = j2*(SEG_U+1)+i2, b = a+1, c2 = a+SEG_U+1, d = c2+1;
+    tris[k++]=a; tris[k++]=c2; tris[k++]=b;
+    tris[k++]=b; tris[k++]=c2; tris[k++]=d;
+  }
+}
+// sparse wireframe: every Nth meridian and parallel
+var STRIDE = mobile ? 6 : 8;
+var lines = [];
+for(var j3=0;j3<=SEG_V;j3+=2){
+  for(var i3=0;i3<SEG_U;i3++){
+    lines.push(j3*(SEG_U+1)+i3, j3*(SEG_U+1)+i3+1);
+  }
+}
+for(var i4=0;i4<=SEG_U;i4+=STRIDE){
+  for(var j4=0;j4<SEG_V;j4++){
+    lines.push(j4*(SEG_U+1)+i4, (j4+1)*(SEG_U+1)+i4);
+  }
+}
+var lineIdx = new Uint16Array(lines);
+
+function buf(data, target){
+  var b = gl.createBuffer();
+  gl.bindBuffer(target, b);
+  gl.bufferData(target, data, gl.STATIC_DRAW);
+  return b;
+}
+var gridBuf = buf(grid, gl.ARRAY_BUFFER);
+var triBuf  = buf(tris, gl.ELEMENT_ARRAY_BUFFER);
+var lineBuf = buf(lineIdx, gl.ELEMENT_ARRAY_BUFFER);
+var quadBuf = buf(new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.ARRAY_BUFFER);
+
+var aGrid = gl.getAttribLocation(progHeart, 'aGrid');
+var aPos  = gl.getAttribLocation(progBg, 'aPos');
+
+/* ---------- state ---------- */
+var state = { started:false, mode:0, source:'off', pulse:0, glow:0, peak:0.12, t0: performance.now() };
+var MODE_NAMES = ['solid','wire','points'];
+var DPR = Math.min(window.devicePixelRatio || 1, 2);
+var aspect = 1, vw = 1, vh = 1;
+
+function resize(){
+  vw = window.innerWidth; vh = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width  = Math.round(vw*DPR);
+  canvas.height = Math.round(vh*DPR);
+  canvas.style.width = vw+'px'; canvas.style.height = vh+'px';
+  aspect = vw/vh;
+}
+window.addEventListener('resize', resize, {passive:true});
+window.addEventListener('orientationchange', function(){ setTimeout(resize, 250); }, {passive:true});
+resize();
+
+/* ---------- audio: analyser + FFT smoothing ---------- */
+var actx = null, analyser = null, freqData = null, micStream = null, demoOut = null, demoTimer = null;
+
+function newContext(){
+  var C = window.AudioContext || window.webkitAudioContext;
+  if(!C) return null;
+  return new C();
+}
+
+function buildDemoBeat(ctx){
+  var out = ctx.createGain(); out.gain.value = 1;
+  var o1 = ctx.createOscillator(); o1.type='sine';     o1.frequency.value=68;
+  var o2 = ctx.createOscillator(); o2.type='triangle'; o2.frequency.value=136;
+  var g1 = ctx.createGain(); g1.gain.value = 0;
+  var g2 = ctx.createGain(); g2.gain.value = 0;
+  o1.connect(g1); g1.connect(out);
+  o2.connect(g2); g2.connect(out);
+  o1.start(); o2.start();
+  var next = ctx.currentTime + 0.08, spb = 60/96;   // 96 bpm synthetic beat
+  function schedule(){
+    if(ctx.state === 'suspended') return;
+    while(next < ctx.currentTime + 0.7){
+      g1.gain.setValueAtTime(0.0001, next);
+      g1.gain.linearRampToValueAtTime(1.0, next + 0.014);
+      g1.gain.exponentialRampToValueAtTime(0.0015, next + 0.13);
+      g2.gain.setValueAtTime(0.0001, next);
+      g2.gain.linearRampToValueAtTime(0.45, next + 0.008);
+      g2.gain.exponentialRampToValueAtTime(0.0015, next + 0.07);
+      next += spb;
+    }
+  }
+  schedule();
+  demoTimer = setInterval(schedule, 220);
+  return out;
+}
+
+function wireAnalyser(ctx, source){
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0.62;
+  analyser.minDecibels = -95;
+  analyser.maxDecibels = -12;
+  source.connect(analyser);
+  var sink = ctx.createGain(); sink.gain.value = 0.0001;  // silent tap keeps the graph pulling
+  analyser.connect(sink); sink.connect(ctx.destination);
+  freqData = new Uint8Array(analyser.frequencyBinCount);
+}
+
+function useDemo(){
+  if(!actx){ toast('mic blocked, using the demo beat'); state.source='demo'; setAudioLabel(); return; }
+  if(demoOut){ state.source='demo'; setAudioLabel(); return; }
+  demoOut = buildDemoBeat(actx);
+  wireAnalyser(actx, demoOut);
+  state.source = 'demo'; setAudioLabel();
+  toast('demo beat, no microphone');
+}
+
+function startMic(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ useDemo(); return; }
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}})
+  .then(function(stream){
+    micStream = stream;
+    if(!actx) actx = newContext();
+    if(!actx){ useDemo(); return; }
+    if(demoOut && demoOut.disconnect){ try{ demoOut.disconnect(); }catch(e){} demoOut = null; }
+    if(demoTimer){ clearInterval(demoTimer); demoTimer = null; }
+    var src = actx.createMediaStreamSource(stream);
+    wireAnalyser(actx, src);
+    state.source = 'mic'; setAudioLabel();
+  })
+  .catch(function(){ useDemo(); });
+}
+
+function startAudio(which){
+  try{
+    if(!actx) actx = newContext();
+    if(actx && actx.state === 'suspended') actx.resume();
+  }catch(e){}
+  if(which === 'mic') startMic(); else useDemo();
+}
+
+function stopAudio(){
+  if(micStream){ micStream.getTracks().forEach(function(t){ t.stop(); }); micStream = null; }
+  if(demoTimer){ clearInterval(demoTimer); demoTimer = null; }
+  if(demoOut){ try{ demoOut.disconnect(); }catch(e){} demoOut = null; }
+  analyser = null; freqData = null;
+  state.source = 'off'; setAudioLabel();
+}
+
+function readAudio(dt){
+  if(!analyser || !freqData) return;
+  analyser.getByteFrequencyData(freqData);
+  // peak of the low bins is the beat; the slow-tracked peak auto-gains quiet and loud audio alike
+  var top = Math.min(22, freqData.length), bass = 0;
+  for(var i=1;i<top;i++){ if(freqData[i] > bass) bass = freqData[i]; }
+  bass = bass/255;
+  var all = 0, n = 0;
+  for(var j=0;j<freqData.length;j+=4){ all += freqData[j]; n++; }
+  all = all/n/255;
+
+  state.peak = Math.max(bass, state.peak*Math.exp(-dt/2.2), 0.12);
+  var norm = Math.min(1, bass/state.peak);
+  var target = Math.pow(norm, 2.2);
+
+  var k = 1 - Math.exp(-dt / (target > state.pulse ? 0.04 : 0.18));  // fast attack, slow release
+  state.pulse += (target - state.pulse) * k;
+  state.glow  += (all - state.glow) * (1 - Math.exp(-dt/0.16));
+}
+
+var lastAudioT = 0, audioTimer = null;
+function audioTick(){
+  var now = performance.now();
+  var dt = Math.min(0.25, Math.max(0.005, (now - lastAudioT)/1000));
+  lastAudioT = now;
+  if(state.started && analyser) readAudio(dt);
+}
+function startAudioLoop(){
+  if(audioTimer) return;
+  lastAudioT = performance.now();
+  audioTimer = setInterval(audioTick, 33);
+}
+
+/* ---------- ui ---------- */
+var overlay = document.getElementById('overlay');
+var hud = document.getElementById('hud');
+var caption = document.getElementById('caption');
+var modeBtn = document.getElementById('modeBtn');
+var audioBtn = document.getElementById('audioBtn');
+var toastEl = document.getElementById('toast');
+var toastT = 0;
+
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toastT);
+  toastT = setTimeout(function(){ toastEl.classList.remove('on'); }, 2600);
+}
+function setAudioLabel(){
+  audioBtn.textContent = 'audio: ' + state.source;
+}
+function setMode(m){
+  state.mode = ((m % 3) + 3) % 3;
+  modeBtn.textContent = 'mode: ' + MODE_NAMES[state.mode];
+}
+
+function begin(){
+  if(state.started) return;
+  state.started = true;
+  overlay.classList.add('hide');
+  hud.classList.add('on');
+  caption.classList.add('on');
+  startAudioLoop();
+  startAudio('mic');
+}
+
+document.getElementById('startBtn').addEventListener('click', function(e){ e.preventDefault(); begin(); });
+overlay.addEventListener('click', function(e){ if(e.target === overlay) begin(); });
+modeBtn.addEventListener('click', function(){ setMode(state.mode + 1); });
+audioBtn.addEventListener('click', function(){
+  if(state.source === 'mic') stopAudio();
+  else if(state.source === 'demo') startAudio('mic');
+  else startAudio('mic');
+});
+window.addEventListener('keydown', function(e){
+  if(e.key === 'm' || e.key === 'M') setMode(state.mode + 1);
+  if(e.key === ' '){ e.preventDefault(); if(state.started){ if(state.source==='off') startAudio('mic'); else stopAudio(); } else begin(); }
+});
+setMode(0); setAudioLabel();
+
+/* ---------- draw ---------- */
+var FOV = 44*Math.PI/180;
+var camEye = [0, 0.10, 4.5];
+var camTarget = [0, 0.0, 0];
+var camDist = 4.5;
+var proj = perspective(FOV, 1, 0.1, 60);
+var view = lookAt(camEye, camTarget, [0,1,0]);
+
+// frame the heart by its widest axis so it is never cropped on a tall phone
+function fitCamera(){
+  var tanH = Math.tan(FOV/2);
+  var dH = 1.52 / tanH;
+  var dW = 1.36 / (tanH * Math.max(0.35, aspect));
+  camDist = Math.max(dH, dW) + 0.9;
+  camEye = [0, 0.10, camDist];
+}
+var fps = 60, fpsAcc = 0, fpsN = 0, fpsT = performance.now();
+
+function drawQuad(){
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.disableVertexAttribArray(aPos);
+}
+
+var lastT = 0;
+function frame(now){
+  requestAnimationFrame(frame);
+  var t = (now - state.t0)/1000;
+  var dt = Math.min(0.1, Math.max(0.001, t - lastT)); lastT = t;
+  if(!state.started){
+    var kd = 1 - Math.exp(-dt/0.6);
+    state.pulse += (0 - state.pulse)*kd; state.glow += (0 - state.glow)*kd;
+  }
+
+  fpsAcc += 1; fpsN += 1;
+  if(now - fpsT > 500){ fps = fpsN*1000/(now - fpsT); fpsT = now; fpsN = 0; }
+
+  var breathe = 0.5 + 0.5*Math.sin(t*1.15);          // slow idle motion
+  var pulse = state.pulse + (state.started ? 0.05*breathe : 0.10*breathe);
+  var glow  = state.glow;
+
+  fitCamera();
+  proj = perspective(FOV, aspect, 0.1, 60);
+  view = lookAt(camEye, camTarget, [0,1,0]);
+  var spin = rotY(Math.sin(t*0.42)*0.62 + Math.sin(t*0.13)*0.16);
+  var tilt = rotX(-0.11 + Math.sin(t*0.33)*0.12);
+  var model = mul(tilt, spin);
+
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.012, 0.007, 0.02, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  // background
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.useProgram(progBg);
+  gl.uniform1f(uB.uAspect, aspect);
+  gl.uniform1f(uB.uPulse, pulse);
+  drawQuad();
+
+  // halo
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.useProgram(progGlow);
+  gl.uniform1f(uG.uAspect, aspect);
+  gl.uniform1f(uG.uPulse, pulse);
+  gl.uniform1f(uG.uGlow, glow);
+  drawQuad();
+  gl.disable(gl.BLEND);
+
+  // heart
+  gl.useProgram(progHeart);
+  gl.uniformMatrix4fv(uH.uProj, false, proj);
+  gl.uniformMatrix4fv(uH.uView, false, view);
+  gl.uniformMatrix4fv(uH.uModel, false, model);
+  gl.uniform1f(uH.uTime, t);
+  gl.uniform1f(uH.uPulse, pulse);
+  gl.uniform1f(uH.uGlow, glow);
+  gl.uniform3fv(uH.uCam, new Float32Array(camEye));
+  gl.uniform1f(uH.uPointSize, mobile ? 2.4 : 2.9);
+  gl.uniform1f(uH.uCamDist, camDist);
+  gl.uniform1f(uH.uPxScale, Math.max(1.0, canvas.height/700));
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+  gl.enableVertexAttribArray(aGrid);
+  gl.vertexAttribPointer(aGrid, 2, gl.FLOAT, false, 0, 0);
+
+  if(state.mode === 2){
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.uniform1f(uH.uWire, 2.0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triBuf);
+    gl.drawArrays(gl.POINTS, 0, NV);
+    gl.disable(gl.BLEND);
+  } else {
+    gl.enable(gl.DEPTH_TEST);
+    gl.uniform1f(uH.uWire, state.mode === 1 ? 0.8 : 0.0);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.0, 1.0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triBuf);
+    gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_SHORT, 0);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    if(state.mode === 1){
+      gl.uniform1f(uH.uWire, 2.0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineBuf);
+      gl.drawElements(gl.LINES, lineIdx.length, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+  gl.disableVertexAttribArray(aGrid);
+}
+
+/* ---------- boot ---------- */
+var q = {};
+location.search.replace(/[?&]([^=&]+)=?([^&]*)/g, function(_, k2, v2){ q[decodeURIComponent(k2)] = decodeURIComponent(v2 || '1'); });
+if(q.mode) setMode(parseInt(q.mode, 10) || 0);
+window.__heart = {
+  state: state,
+  begin: begin,
+  setMode: setMode,
+  startAudio: startAudio,
+  stopAudio: stopAudio,
+  info: function(){ return {pulse: state.pulse, glow: state.glow, source: state.source, mode: state.mode, fps: fps, started: state.started}; },
+  spectrum: function(){
+    if(!analyser || !freqData) return null;
+    analyser.getByteFrequencyData(freqData);
+    return Array.prototype.slice.call(freqData, 0, 20);
+  }
+};
+requestAnimationFrame(frame);
+if(q.auto){
+  setTimeout(function(){
+    begin();
+    if(q.audio === 'demo'){ stopAudio(); startAudio('demo'); }
+  }, 120);
+}
+})();
+</script>
+</body>
+</html>
